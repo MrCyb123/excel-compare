@@ -121,6 +121,7 @@ def deduplicate_data(
     对数据去重，返回 (headers, 去重后数据, 删除的重复行数)。
     - column 为 None：按整行去重（所有列拼接后比较）。
     - column 为整数：仅按指定列去重，保留首次出现的行。
+    - 空值行不参与去重，始终保留。
     """
     if not data:
         return headers, data, 0
@@ -134,7 +135,10 @@ def deduplicate_data(
         else:
             key = tuple(str(v).strip() for v in row)
 
-        if key not in seen:
+        # 空值不参与去重，始终保留
+        if key == "" or key == tuple():
+            unique.append(row)
+        elif key not in seen:
             seen.add(key)
             unique.append(row)
 
@@ -340,23 +344,34 @@ def similarity_match(
     data2: List[List[Any]],
     similarity_column: Union[str, int],
     threshold: float,
+    similarity_column2: Optional[Union[str, int]] = None,
+    original_data1: Optional[List[List[Any]]] = None,
+    original_data2: Optional[List[List[Any]]] = None,
 ) -> Dict[str, Any]:
     """
     按指定列的文本相似度进行模糊匹配。
     每个文件1中的行，在文件2中找到相似度最高且大于阈值的行。
     similarity_column 可以是列名字符串，也可以是 0 开始的列索引整数。
+    similarity_column2 可单独指定文件2的匹配列，为 None 时与文件1相同。
+    original_data1/2: 去重前的原始数据，传入后报告中会包含所有原始行（重复行继承匹配结果）。
     安装 rapidfuzz 后，内部使用 C++ 加速的 scorer，比 difflib 快很多。
     """
+    # 解析文件1的列索引
     if isinstance(similarity_column, int):
         idx1 = similarity_column
-        idx2 = similarity_column
     else:
         if similarity_column not in headers1:
             raise ValueError(f"文件1中不存在相似度匹配列: {similarity_column}")
-        if similarity_column not in headers2:
-            raise ValueError(f"文件2中不存在相似度匹配列: {similarity_column}")
         idx1 = headers1.index(similarity_column)
-        idx2 = headers2.index(similarity_column)
+
+    # 解析文件2的列索引
+    col2 = similarity_column2 if similarity_column2 is not None else similarity_column
+    if isinstance(col2, int):
+        idx2 = col2
+    else:
+        if col2 not in headers2:
+            raise ValueError(f"文件2中不存在相似度匹配列: {col2}")
+        idx2 = headers2.index(col2)
 
     if not (0 <= idx1 < len(headers1)):
         raise ValueError(f"文件1的相似度匹配列索引越界: {idx1}，总列数: {len(headers1)}")
@@ -372,8 +387,84 @@ def similarity_match(
             data1, data2, idx1, idx2, threshold
         )
 
+    # 如果有原始数据，将去重后的匹配结果映射回全量行（重复行继承匹配结果）
+    if original_data1 is not None or original_data2 is not None:
+        orig1 = original_data1 if original_data1 is not None else data1
+        orig2 = original_data2 if original_data2 is not None else data2
+
+        # 构建去重索引 → 原始索引的映射
+        dedup_to_orig1: Dict[int, List[int]] = {}
+        dedup_lookup1: Dict[tuple, int] = {}
+        for orig_i, row in enumerate(orig1):
+            key = tuple(str(v) for v in row)
+            if key not in dedup_lookup1:
+                dedup_idx = len(dedup_lookup1)
+                dedup_lookup1[key] = dedup_idx
+                dedup_to_orig1[dedup_idx] = []
+            dedup_to_orig1[dedup_lookup1[key]].append(orig_i)
+
+        dedup_to_orig2: Dict[int, List[int]] = {}
+        dedup_lookup2: Dict[tuple, int] = {}
+        for orig_i, row in enumerate(orig2):
+            key = tuple(str(v) for v in row)
+            if key not in dedup_lookup2:
+                dedup_idx = len(dedup_lookup2)
+                dedup_lookup2[key] = dedup_idx
+                dedup_to_orig2[dedup_idx] = []
+            dedup_to_orig2[dedup_lookup2[key]].append(orig_i)
+
+        # 展开匹配：每个去重匹配扩展为所有对应的原始行
+        expanded_matches: List[Dict[str, Any]] = []
+        matched_orig1: set = set()
+        matched_orig2: set = set()
+        for match in matches:
+            orig_indices1 = dedup_to_orig1.get(match["file1_index"], [match["file1_index"]])
+            orig_indices2 = dedup_to_orig2.get(match["file2_index"], [match["file2_index"]])
+            for oi1 in orig_indices1:
+                for oi2 in orig_indices2:
+                    expanded_matches.append({
+                        "file1_index": oi1,
+                        "file1_row": orig1[oi1],
+                        "file2_index": oi2,
+                        "file2_row": orig2[oi2],
+                        "similarity": match["similarity"],
+                    })
+                    matched_orig1.add(oi1)
+                    matched_orig2.add(oi2)
+
+        # 展开未匹配
+        expanded_unmatched1: List[int] = []
+        for di in unmatched1:
+            expanded_unmatched1.extend(dedup_to_orig1.get(di, [di]))
+        expanded_unmatched2: List[int] = []
+        for di in unmatched2:
+            expanded_unmatched2.extend(dedup_to_orig2.get(di, [di]))
+
+        # 补充：不在任何映射中的原始行也算未匹配
+        for i in range(len(orig1)):
+            if i not in matched_orig1 and i not in expanded_unmatched1:
+                expanded_unmatched1.append(i)
+        for i in range(len(orig2)):
+            if i not in matched_orig2 and i not in expanded_unmatched2:
+                expanded_unmatched2.append(i)
+
+        return {
+            "similarity_column": similarity_column,
+            "similarity_column2": col2,
+            "threshold": threshold,
+            "matches": expanded_matches,
+            "unmatched1": expanded_unmatched1,
+            "unmatched2": expanded_unmatched2,
+            "unmatched1_rows": [orig1[i] for i in expanded_unmatched1],
+            "unmatched2_rows": [orig2[i] for i in expanded_unmatched2],
+            "file1_total": len(orig1),
+            "file2_total": len(orig2),
+            "matched_count": len(expanded_matches),
+        }
+
     return {
         "similarity_column": similarity_column,
+        "similarity_column2": col2,
         "threshold": threshold,
         "matches": matches,
         "unmatched1": unmatched1,

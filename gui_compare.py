@@ -2,13 +2,13 @@
 # -*- coding: utf-8 -*-
 """
 Excel 单列相似度比对桌面端
-功能：选择 A、B 两个 Excel/CSV 文件，按指定列（A/B/C/D...）的文本相似度生成 C 报告。
+功能：选择 A、B 两个 Excel/CSV 文件，按各自指定列的文本相似度生成 C 报告。
 依赖：openpyxl、xlrd、tkinter（tkinter 为 Python 标准库）
 """
 
 import os
 import tkinter as tk
-from tkinter import filedialog, messagebox
+from tkinter import ttk, filedialog, messagebox
 
 import compare_excel as ce
 
@@ -20,103 +20,175 @@ _FILE_TYPES = [
     ("所有文件", "*.*"),
 ]
 
+# ── 配色方案 ──
+_BG_MAIN = "#F5F7FA"
+_BG_SECTION = "#FFFFFF"
+_FG_TITLE = "#1A1A2E"
+_FG_LABEL = "#4A4A6A"
+_ACCENT = "#4361EE"
+_ACCENT_HOVER = "#3A56D4"
+_SUCCESS = "#2EC4B6"
+_BORDER = "#E0E4EC"
+
 
 class CompareApp:
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title("Excel 单列相似度比对工具")
-        self.root.geometry("660x460")
-        self.root.minsize(500, 340)
-        # 允许自由拉伸
+        self.root.title("Excel 相似度比对工具")
+        self.root.geometry("820x520")
+        self.root.minsize(640, 400)
         self.root.resizable(True, True)
+        self.root.configure(bg=_BG_MAIN)
 
-        # 配置列权重：标签列固定，输入框列随窗口拉伸，按钮列固定
-        root.columnconfigure(0, weight=0)
-        root.columnconfigure(1, weight=1)
-        root.columnconfigure(2, weight=0)
+        self._setup_styles()
+        self._build_ui()
+
+    def _setup_styles(self):
+        style = ttk.Style()
+        style.theme_use("clam")
+
+        # 全局
+        style.configure(".", background=_BG_MAIN, font=("Microsoft YaHei UI", 9))
+
+        # LabelFrame（分组框）
+        style.configure("Section.TLabelframe", background=_BG_SECTION, borderwidth=1,
+                        relief="solid")
+        style.configure("Section.TLabelframe.Label", background=_BG_MAIN,
+                        font=("Microsoft YaHei UI", 10, "bold"), foreground=_FG_TITLE)
+
+        # Label
+        style.configure("Section.TLabel", background=_BG_SECTION, foreground=_FG_LABEL)
+        style.configure("Title.TLabel", background=_BG_MAIN, foreground=_FG_TITLE,
+                        font=("Microsoft YaHei UI", 14, "bold"))
+        style.configure("Sub.TLabel", background=_BG_MAIN, foreground="#8888AA",
+                        font=("Microsoft YaHei UI", 8))
+
+        # Entry
+        style.configure("TEntry", borderwidth=1, relief="solid")
+
+        # Checkbutton
+        style.configure("TCheckbutton", background=_BG_SECTION, foreground=_FG_LABEL)
+
+        # 按钮
+        style.configure("Browse.TButton", font=("Microsoft YaHei UI", 8))
+        style.configure("Run.TButton", font=("Microsoft YaHei UI", 11, "bold"),
+                        foreground="white", background=_ACCENT)
+        style.map("Run.TButton",
+                  background=[("active", _ACCENT_HOVER), ("disabled", "#B0B8C8")])
+
+        # Status
+        style.configure("Status.TLabel", background="#E8EAF0", foreground="#666680",
+                        font=("Microsoft YaHei UI", 8), relief="sunken", anchor="w")
+
+    def _build_ui(self):
+        root = self.root
+
+        # ── 顶部标题 ──
+        header = tk.Frame(root, bg=_BG_MAIN)
+        header.pack(fill="x", padx=20, pady=(15, 5))
+        ttk.Label(header, text="Excel 相似度比对工具", style="Title.TLabel").pack(side="left")
+        ttk.Label(header, text="按指定列的文本相似度进行模糊匹配", style="Sub.TLabel").pack(
+            side="left", padx=(12, 0), pady=(6, 0))
+
+        # ── 文件选择区 ──
+        file_frame = ttk.LabelFrame(root, text=" 文件选择 ", style="Section.TLabelframe",
+                                    padding=12)
+        file_frame.pack(fill="x", padx=20, pady=8)
+
+        for col in (1,):
+            file_frame.columnconfigure(col, weight=1)
 
         # 文件 A
-        tk.Label(root, text="Excel A（基准文件）:").grid(row=0, column=0, sticky="w", padx=10, pady=8)
-        self.entry_a = tk.Entry(root)
-        self.entry_a.grid(row=0, column=1, sticky="ew", padx=5, pady=8)
-        tk.Button(root, text="浏览...", command=self.browse_a).grid(row=0, column=2, padx=5, pady=8)
+        ttk.Label(file_frame, text="基准文件 A:", style="Section.TLabel").grid(
+            row=0, column=0, sticky="w", padx=(0, 8), pady=4)
+        self.entry_a = ttk.Entry(file_frame)
+        self.entry_a.grid(row=0, column=1, sticky="ew", padx=4, pady=4)
+        ttk.Button(file_frame, text="浏览", style="Browse.TButton",
+                   command=self.browse_a, width=6).grid(row=0, column=2, padx=(4, 12), pady=4)
+        ttk.Label(file_frame, text="匹配列:", style="Section.TLabel").grid(
+            row=0, column=3, sticky="w", padx=(0, 2), pady=4)
+        self.entry_col_a = ttk.Entry(file_frame, width=5)
+        self.entry_col_a.insert(0, "D")
+        self.entry_col_a.grid(row=0, column=4, padx=(0, 4), pady=4)
 
         # 文件 B
-        tk.Label(root, text="Excel B（对比文件）:").grid(row=1, column=0, sticky="w", padx=10, pady=8)
-        self.entry_b = tk.Entry(root)
-        self.entry_b.grid(row=1, column=1, sticky="ew", padx=5, pady=8)
-        tk.Button(root, text="浏览...", command=self.browse_b).grid(row=1, column=2, padx=5, pady=8)
+        ttk.Label(file_frame, text="对比文件 B:", style="Section.TLabel").grid(
+            row=1, column=0, sticky="w", padx=(0, 8), pady=4)
+        self.entry_b = ttk.Entry(file_frame)
+        self.entry_b.grid(row=1, column=1, sticky="ew", padx=4, pady=4)
+        ttk.Button(file_frame, text="浏览", style="Browse.TButton",
+                   command=self.browse_b, width=6).grid(row=1, column=2, padx=(4, 12), pady=4)
+        ttk.Label(file_frame, text="匹配列:", style="Section.TLabel").grid(
+            row=1, column=3, sticky="w", padx=(0, 2), pady=4)
+        self.entry_col_b = ttk.Entry(file_frame, width=5)
+        self.entry_col_b.insert(0, "D")
+        self.entry_col_b.grid(row=1, column=4, padx=(0, 4), pady=4)
 
-        # 输出 C
-        tk.Label(root, text="生成报告 C:").grid(row=2, column=0, sticky="w", padx=10, pady=8)
-        self.entry_out = tk.Entry(root)
+        # 输出路径
+        ttk.Label(file_frame, text="输出报告:", style="Section.TLabel").grid(
+            row=2, column=0, sticky="w", padx=(0, 8), pady=4)
+        self.entry_out = ttk.Entry(file_frame)
         self.entry_out.insert(0, os.path.abspath("output/compare_result.xlsx"))
-        self.entry_out.grid(row=2, column=1, sticky="ew", padx=5, pady=8)
-        tk.Button(root, text="浏览...", command=self.browse_out).grid(row=2, column=2, padx=5, pady=8)
+        self.entry_out.grid(row=2, column=1, sticky="ew", padx=4, pady=4)
+        ttk.Button(file_frame, text="浏览", style="Browse.TButton",
+                   command=self.browse_out, width=6).grid(row=2, column=2, padx=(4, 12), pady=4)
 
-        # 选项区（复选框放一行，水平排列）
-        opt_frame = tk.Frame(root)
-        opt_frame.grid(row=3, column=1, sticky="w", padx=5, pady=5)
+        # ── 选项区 ──
+        opt_frame = ttk.LabelFrame(root, text=" 比对选项 ", style="Section.TLabelframe",
+                                   padding=12)
+        opt_frame.pack(fill="x", padx=20, pady=8)
 
-        # 首行是表头
         self.var_has_header = tk.BooleanVar(value=True)
-        tk.Checkbutton(
-            opt_frame,
-            text="首行是表头",
-            variable=self.var_has_header
-        ).pack(side="left", padx=(0, 15))
+        ttk.Checkbutton(opt_frame, text="首行是表头",
+                        variable=self.var_has_header).pack(side="left", padx=(0, 20))
 
-        # 比较前先去重
         self.var_dedup = tk.BooleanVar(value=True)
-        tk.Checkbutton(
-            opt_frame,
-            text="比较前先去重（按匹配列）",
-            variable=self.var_dedup
-        ).pack(side="left", padx=(0, 15))
+        ttk.Checkbutton(opt_frame, text="比较前先去重（按匹配列）",
+                        variable=self.var_dedup).pack(side="left", padx=(0, 20))
 
-        # 相似度匹配列
-        tk.Label(root, text="相似度匹配列（如 D）:").grid(row=4, column=0, sticky="w", padx=10, pady=8)
-        self.entry_sim_col = tk.Entry(root, width=10)
-        self.entry_sim_col.insert(0, "D")
-        self.entry_sim_col.grid(row=4, column=1, sticky="w", padx=5, pady=8)
+        ttk.Label(opt_frame, text="相似度阈值:", style="Section.TLabel").pack(
+            side="left", padx=(10, 4))
+        self.entry_threshold = ttk.Entry(opt_frame, width=8)
+        self.entry_threshold.pack(side="left")
+        ttk.Label(opt_frame, text="（留空则比较全部）", style="Section.TLabel").pack(
+            side="left", padx=(4, 0))
 
-        # 相似度阈值
-        tk.Label(root, text="相似度阈值（留空则比较全部）:").grid(row=5, column=0, sticky="w", padx=10, pady=8)
-        self.entry_threshold = tk.Entry(root, width=10)
-        self.entry_threshold.insert(0, "0.8")
-        self.entry_threshold.grid(row=5, column=1, sticky="w", padx=5, pady=8)
+        # ── 操作区 ──
+        btn_frame = tk.Frame(root, bg=_BG_MAIN)
+        btn_frame.pack(fill="x", padx=20, pady=(12, 8))
 
-        # 开始按钮
         self.btn_run = tk.Button(
-            root,
-            text="开始比对并生成报告",
-            command=self.run_compare,
-            bg="#4472C4",
-            fg="white",
-            width=25,
-            height=2
+            btn_frame, text="开始比对并生成报告", command=self.run_compare,
+            bg=_ACCENT, fg="white", activebackground=_ACCENT_HOVER, activeforeground="white",
+            font=("Microsoft YaHei UI", 12, "bold"),
+            relief="flat", cursor="hand2", bd=0, padx=30, pady=8
         )
-        self.btn_run.grid(row=6, column=1, pady=20)
+        self.btn_run.pack(fill="x", ipady=2)
 
-        # 状态栏
-        self.status = tk.Label(root, text="就绪", anchor="w", relief="sunken")
-        self.status.grid(row=7, column=0, columnspan=3, sticky="ew", padx=10, pady=5)
+        # ── 状态栏 ──
+        status_frame = tk.Frame(root, bg="#E8EAF0", height=28)
+        status_frame.pack(fill="x", side="bottom", padx=0, pady=0)
+        status_frame.pack_propagate(False)
+        self.status = tk.Label(status_frame, text="  就绪", bg="#E8EAF0", fg="#666680",
+                               font=("Microsoft YaHei UI", 8), anchor="w")
+        self.status.pack(fill="both", expand=True, padx=10, pady=4)
 
+    # ── 文件浏览 ──
     def browse_a(self):
-        path = filedialog.askopenfilename(title="选择 Excel A", filetypes=_FILE_TYPES)
+        path = filedialog.askopenfilename(title="选择基准文件 A", filetypes=_FILE_TYPES)
         if path:
             self.entry_a.delete(0, tk.END)
             self.entry_a.insert(0, path)
 
     def browse_b(self):
-        path = filedialog.askopenfilename(title="选择 Excel B", filetypes=_FILE_TYPES)
+        path = filedialog.askopenfilename(title="选择对比文件 B", filetypes=_FILE_TYPES)
         if path:
             self.entry_b.delete(0, tk.END)
             self.entry_b.insert(0, path)
 
     def browse_out(self):
         path = filedialog.asksaveasfilename(
-            title="保存报告 C",
+            title="保存报告",
             defaultextension=".xlsx",
             filetypes=[("Excel 文件", "*.xlsx")]
         )
@@ -125,51 +197,51 @@ class CompareApp:
             self.entry_out.insert(0, path)
 
     def set_status(self, text: str):
-        self.status.config(text=text)
+        self.status.config(text=f"  {text}")
         self.root.update_idletasks()
 
+    # ── 工具方法 ──
     @staticmethod
     def _prepare_headers_data(raw_headers, raw_data, has_header):
-        """根据是否有表头，构造 headers 和 data。"""
         if has_header:
             return raw_headers, raw_data
-        # 无表头：第一行也是数据，表头用 A、B、C... 自动生成
         data = [raw_headers] + raw_data
         col_count = len(raw_headers)
         headers = [ce.get_column_letter(i + 1) for i in range(col_count)]
         return headers, data
 
     @staticmethod
-    def _parse_column_index(col_input: str, col_count: int) -> int:
-        """把 A/B/C/D... 转成 0 开始的列索引。"""
+    def _parse_column_index(col_input: str, col_count: int, file_label: str) -> int:
         col = col_input.strip().upper()
         if not col:
-            raise ValueError("请输入列字母，例如 D")
+            raise ValueError(f"{file_label}：请输入列字母，例如 D")
         try:
             idx = ce.column_index_from_string(col) - 1
         except Exception as exc:
-            raise ValueError(f"列字母格式错误: {col_input}") from exc
+            raise ValueError(f"{file_label}：列字母格式错误: {col_input}") from exc
         if not (0 <= idx < col_count):
-            raise ValueError(f"列 {col_input} 超出范围，文件共有 {col_count} 列")
+            raise ValueError(f"{file_label}：列 {col_input} 超出范围，文件共有 {col_count} 列")
         return idx
 
+    # ── 核心比对 ──
     def run_compare(self):
         file_a = self.entry_a.get().strip()
         file_b = self.entry_b.get().strip()
         output = self.entry_out.get().strip()
-        col_input = self.entry_sim_col.get().strip()
+        col_a_input = self.entry_col_a.get().strip()
+        col_b_input = self.entry_col_b.get().strip()
         threshold_str = self.entry_threshold.get().strip()
         has_header = self.var_has_header.get()
         do_dedup = self.var_dedup.get()
 
         if not file_a or not os.path.isfile(file_a):
-            messagebox.showerror("错误", "请选择有效的 Excel/CSV A 文件")
+            messagebox.showerror("错误", "请选择有效的基准文件 A")
             return
         if not file_b or not os.path.isfile(file_b):
-            messagebox.showerror("错误", "请选择有效的 Excel/CSV B 文件")
+            messagebox.showerror("错误", "请选择有效的对比文件 B")
             return
         if not output:
-            messagebox.showerror("错误", "请指定生成报告 C 的路径")
+            messagebox.showerror("错误", "请指定输出报告的路径")
             return
 
         if threshold_str == "":
@@ -201,21 +273,19 @@ class CompareApp:
                 messagebox.showerror("错误", "文件中没有可用于对比的数据行")
                 return
 
-            col_idx = self._parse_column_index(col_input, len(headers1))
-            # 同时校验文件 B 的列范围
-            self._parse_column_index(col_input, len(headers2))
+            col_idx_a = self._parse_column_index(col_a_input, len(headers1), "文件A")
+            col_idx_b = self._parse_column_index(col_b_input, len(headers2), "文件B")
 
-            # 去重（按匹配列）
             dedup_msg = ""
             if do_dedup:
                 self.set_status("正在对数据去重...")
-                _, data1, removed1 = ce.deduplicate_data(headers1, data1, col_idx)
-                _, data2, removed2 = ce.deduplicate_data(headers2, data2, col_idx)
+                _, data1, removed1 = ce.deduplicate_data(headers1, data1, col_idx_a)
+                _, data2, removed2 = ce.deduplicate_data(headers2, data2, col_idx_b)
                 parts = []
                 if removed1:
-                    parts.append(f"文件1去除 {removed1} 条重复")
+                    parts.append(f"文件A去除 {removed1} 条重复")
                 if removed2:
-                    parts.append(f"文件2去除 {removed2} 条重复")
+                    parts.append(f"文件B去除 {removed2} 条重复")
                 if parts:
                     dedup_msg = "去重：" + "；".join(parts) + "\n"
 
@@ -224,7 +294,10 @@ class CompareApp:
                 return
 
             self.set_status("正在进行相似度匹配...")
-            sim_result = ce.similarity_match(headers1, data1, headers2, data2, col_idx, threshold)
+            sim_result = ce.similarity_match(
+                headers1, data1, headers2, data2,
+                col_idx_a, threshold, similarity_column2=col_idx_b
+            )
 
             self.set_status("正在生成报告...")
             ce.generate_report(None, output, sim_result, headers1, headers2)
@@ -235,7 +308,8 @@ class CompareApp:
                 f"报告已生成:\n{output}\n\n"
                 f"{dedup_msg}"
                 f"相似度匹配（≥{threshold}）: 成功 {sim_result['matched_count']} 条\n"
-                f"文件1未匹配: {len(sim_result['unmatched1'])} 条，文件2未匹配: {len(sim_result['unmatched2'])} 条"
+                f"文件A未匹配: {len(sim_result['unmatched1'])} 条\n"
+                f"文件B未匹配: {len(sim_result['unmatched2'])} 条"
             )
         except Exception as e:
             messagebox.showerror("运行错误", str(e))
