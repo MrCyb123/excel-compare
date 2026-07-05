@@ -1,0 +1,24 @@
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.vscode/
+.idea/
+.qoder/
+*.swp
+.DS_Store
+Thumbs.db
+
+# PyInstaller 构建产物
+build/
+dist/
+*.spec
+
+# 生成的差异报告
+output/*.xlsx
+
+# 上传的业务数据（用户数据不提交）
+data/*.xlsx
+data/*.xls
+data/*.csv

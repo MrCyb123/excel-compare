@@ -1,0 +1,12 @@
+{
+    "file1": "data/file1.xlsx",
+    "file2": "data/file2.xlsx",
+    "output": "output/diff_report.xlsx",
+    "sheet_name": 0,
+    "key_column": "zhuxuhoo",
+    "ignore_columns": [],
+    "only_report_differences": false,
+    "similarity_mode": true,
+    "similarity_column": "kehzhzwm",
+    "similarity_threshold": 0.8
+}
